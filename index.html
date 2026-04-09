@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hybrid Retail Demand Forecasting (ARIMA + LSTM + PSO)</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='75' font-size='75'>📈</text></svg>" />
+  <script defer src="script.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+
+<body>
+  <div id="lightbox" class="lightbox" aria-modal="true" role="dialog" hidden>
+    <button class="close" aria-label="Close preview">×</button>
+    <img id="lightboxImg" alt="" />
+    <div id="lightboxCap" class="cap"></div>
+  </div>
+
+  <header class="topbar">
+    <div class="title">Hybrid Retail Demand Forecasting <small>(ARIMA + LSTM + PSO)</small></div>
+    <div class="spacer"></div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <nav class="stepper" id="stepper">
+        <a class="step active" data-step="1" href="#panel-1" tabindex="0" aria-current="step">
+          <div class="badge">1</div>
+          <div>
+            <div><strong>Choose Data</strong></div>
+            <div class="muted">CF: Data prep</div>
+          </div>
+        </a>
+        <a class="step" data-step="2" href="#panel-2" tabindex="0">
+          <div class="badge">2</div>
+          <div>
+            <div><strong>Process</strong></div>
+            <div class="muted">CF: STL → Stationarity → ARIMA → LSTM</div>
+          </div>
+        </a>
+        <a class="step" data-step="3" href="#panel-3" tabindex="0">
+          <div class="badge">3</div>
+          <div>
+            <div><strong>Outputs</strong></div>
+            <div class="muted">CF: Evaluate</div>
+          </div>
+        </a>
+      </nav>
+
+      <div class="log">
+        <header><strong>Run Log</strong></header>
+        <div class="out" id="log">
+          <div class="hint">Logs will appear here.</div>
+        </div>
+      </div>
+    </aside>
+
+    <section>
+      <article class="panel active" id="panel-1" aria-labelledby="step-1">
+        <header>
+          <h2>Step 1 – Choose CSV</h2>
+        </header>
+        <div class="content">
+          <p class="hint">Upload your transactions file(s). We preview a few rows and do quick schema
+            checks.</p>
+          <div class="row cols-2">
+            <div class="card">
+              <div class="drop" id="drop">
+                <input id="csvInput" type="file" accept=".csv" hidden aria-label="Upload CSV file" />
+                <input id="folderInput" type="file" webkitdirectory directory multiple hidden aria-label="Upload folder of CSV files" />
+                <div class="big">
+                  Drag & drop a <strong>.csv</strong> or a folder of CSVs here
+                  <span class="muted" aria-hidden="true"> · or · </span>
+                  <label for="csvInput" class="btn" style="margin-left:8px;">Browse file…</label>
+                  <label for="folderInput" class="btn brand" style="margin-left:8px;">Browse folder…</label>
+                </div>
+                <div id="selectionSummary" class="muted" style="margin-top:6px;">No file/folder chosen</div>
+              </div>
+
+              <div class="divider"></div>
+              <div class="row cols-2">
+                <div>
+                  <label>Detected date column</label>
+                  <div id="detectedDateCol" class="chip">—</div>
+                </div>
+                <div>
+                  <label>Detected target column</label>
+                  <div id="detectedTargetCol" class="chip">—</div>
+                </div>
+                <div>
+                  <label>Date range</label>
+                  <div id="dateRange" class="chip">—</div>
+                </div>
+                <div>
+                  <label>CSV files found</label>
+                  <div id="fileCount" class="chip">—</div>
+                </div>
+              </div>
+
+              <div class="divider"></div>
+              <div class="actions-right">
+                <button class="btn" id="btnCheckValidate" disabled>Check &amp; Validate</button>
+                <button class="btn brand" id="toStep2" disabled>Next →</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <label>Preview (first 10 rows)</label>
+              <div class="scroll">
+                <table class="preview" id="previewTable"></table>
+              </div>
+              <div class="divider"></div>
+              <label>Data quality</label>
+              <div class="dqWrap">
+                <div class="dqDial" id="dqDial" aria-label="Data quality dial"></div>
+                <div class="dqChips">
+                  <div class="chip" id="dqMissing">Missing dates: —</div>
+                  <div class="chip" id="dqOutliers">Outliers: —</div>
+                  <div class="chip" id="dqZeros">Zeros: —</div>
+                  <div class="chip" id="dqDup">Dup rows: —</div>
+                </div>
+                <p class="hint small">The score summarises schema validity, continuity, missingness, and basic outlier
+                  checks.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel" id="panel-2" aria-labelledby="step-2">
+        <header>
+          <h2>Step 2 – Process (STL → Stationarity → ARIMA → LSTM → Evaluate)</h2>
+          <div class="actions-right only-step2">
+            <button type="button" class="btn warn" id="btnStop">Stop</button>
+            <button type="button" class="btn brand" id="btnRun">Run</button>
+          </div>
+        </header>
+
+        <div class="content">
+          <div class="row cols-2">
+            <div class="card">
+              <div class="row cols-2">
+                <div>
+                  <label>Seasonal period</label>
+                  <input id="seasonal" type="number" min="1" value="7" />
+                </div>
+                <div>
+                  <label>Hybrid mode</label>
+                  <select id="hybridMode">
+                    <option value="additive" selected>Additive</option>
+                    <option value="multiplicative">Multiplicative</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Seed</label>
+                  <input id="seed" type="number" value="1337" />
+                </div>
+              </div>
+
+              <div class="divider"></div>
+
+              <label>Data split</label>
+              <div class="fixed-split">
+                <div class="chip">Train 70%</div>
+                <div class="chip">Test 20%</div>
+                <div class="chip">Val 10%</div>
+                <div class="muted small">Fixed for forecasting experiments.</div>
+              </div>
+
+              <div class="divider"></div>
+
+              <div class="controls">
+                <label class="checkbox-pill">
+                  <input id="hpCustomToggle" type="checkbox" />
+                  Use custom hyperparameters
+                </label>
+                <div class="muted small">Unchecked = best defaults.</div>
+              </div>
+
+              <div class="hp-grid" aria-describedby="hpNote">
+                <div>
+                  <label>Lookback</label>
+                  <input id="lookback" type="number" value="56" disabled />
+                </div>
+                <div>
+                  <label>Units</label>
+                  <input id="units" type="number" value="256" disabled />
+                </div>
+                <div>
+                  <label>Dropout</label>
+                  <input id="dropout" type="number" step="0.000001" value="0.285737416999393" disabled />
+                </div>
+                <div>
+                  <label>Learning rate</label>
+                  <input id="lr" type="number" step="0.0000000001" value="0.00048626137674262195" disabled />
+                </div>
+                <div>
+                  <label>Batch size</label>
+                  <input id="batch" type="number" value="64" disabled />
+                </div>
+                <div>
+                  <label>Epochs</label>
+                  <input id="epochs" type="number" value="23" disabled />
+                </div>
+                <div>
+                  <label>Patience</label>
+                  <input id="patience" type="number" value="15" disabled />
+                </div>
+              </div>
+              <p id="hpNote" class="hint">
+                Defaults:
+                <code>--seasonal_period 7 --lookback 56 --units 256 --dropout 0.285737416999393 --learning_rate 0.00048626137674262195 --batch_size 64 --epochs 23 --patience 15 --hybrid_mode additive --seed 1337</code>
+              </p>
+
+              <!-- CF sub-steps + progress -->
+              <div class="divider"></div>
+              <div class="pills" id="substeps">
+                <div class="pill" data-sub="prep">Data prep</div>
+                <div class="pill" data-sub="stl">STL decomposition</div>
+                <div class="pill" data-sub="stat">Stationarity</div>
+                <div class="pill" data-sub="arima">ARIMA search</div>
+                <div class="pill" data-sub="lstm">LSTM residual</div>
+                <div class="pill" data-sub="eval">Evaluate</div>
+              </div>
+
+              <div class="divider"></div>
+              <div class="progress">
+                <div class="bar" id="progBar"></div>
+              </div>
+
+              <p class="hint" style="margin-top:12px;">Runs will call your pipeline. Reports and comparisons are always
+                produced.</p>
+            </div>
+
+            <div class="card">
+              <div class="row cols-2">
+                <div>
+                  <label>Run ID</label>
+                  <div class="chip" id="runId">—</div>
+                </div>
+                <div>
+                  <label>Output folder</label>
+                  <div class="chip fill" id="runOut">—</div>
+                </div>
+              </div>
+
+              <div class="divider"></div>
+              <label>CLI (for wiring later)</label>
+
+              <div class="cmd">
+                <div class="cmd-head">
+                  <strong>Commands</strong>
+                </div>
+                <pre id="cliBlock" class="code"></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel" id="panel-3" aria-labelledby="step-3">
+        <header>
+          <h2>Step 3 – Outputs (Metrics, DM tests, and Plots)</h2>
+          <div class="actions-right">
+            <button class="btn ghost mini" id="btnLoadLatest" title="Load most recent completed run">Load
+              latest</button>
+          </div>
+        </header>
+
+        <div id="runStatus" class="run-status neutral" hidden>Loading…</div>
+        <div class="content">
+          <div class="row cols-4">
+            <div class="card metric">
+              <div class="label">sMAPE</div>
+              <div class="value" id="smape">—</div>
+              <div class="note">Lower is better</div>
+            </div>
+            <div class="card metric">
+              <div class="label">RMSE</div>
+              <div class="value" id="rmse">—</div>
+              <div class="note">Penalizes large errors</div>
+            </div>
+            <div class="card metric">
+              <div class="label">MASE</div>
+              <div class="value" id="mase">—</div>
+              <div class="note">&lt; 1 beats seasonal naïve</div>
+            </div>
+            <div class="card metric">
+              <div class="label">R²</div>
+              <div class="value" id="r2">—</div>
+              <div class="note">Closer to 1 is better</div>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+          <div class="row cols-2">
+            <div class="card fig">
+              <div class="caption" id="capActual">Actual vs Hybrid Test Predictions</div>
+              <img id="imgActualHybrid" alt="Actual vs Hybrid Test Predictions" />
+              <div class="placeholder" id="phActual" hidden>No metrics found – cannot generate images.</div>
+            </div>
+            <div class="card fig">
+              <div class="caption" id="capBar">Mean Actual vs Predicted Hybrid</div>
+              <img id="imgMetricsBar" alt="Mean Actual vs Predicted Hybrid" />
+              <div class="placeholder" id="phBar" hidden>No metrics found – cannot generate images.</div>
+            </div>
+          </div>
+          
+          <div class="divider"></div>
+          <label>Item Demand Forecast</label>
+          
+          <div class="card" id="demandBarChartCard">
+            <div class="card-head">
+              <div class="caption">📊 Top 10 Products - Monthly Demand</div>
+              <div class="spacer"></div>
+            </div>
+            <div class="note" id="barChartNote" style="margin-bottom: 16px;">Visual comparison of predicted demand</div>
+            <div id="barChartContainer" class="bar-chart-wrapper">
+              <canvas id="demandBarChart"></canvas>
+            </div>
+            <div class="placeholder" id="phBarChart" hidden>No data available for chart.</div>
+          </div>
+
+          <div class="card" id="itemDemandCard">
+            <div class="card-head">
+              <div class="caption">📋 Product Demand Data Table</div>
+              <div class="spacer"></div>
+              <button class="btn mini" id="btnExportDemand">📥 Export CSV</button>
+            </div>
+            
+            <div class="month-selector-wrapper" id="monthSelectorWrapper" style="display: none;">
+              <label for="monthSelector">Select Month:</label>
+              <select id="monthSelector" class="month-selector">
+                <option value="">Loading...</option>
+              </select>
+            </div>
+
+            <!-- Info Header -->
+            <div style="margin: 12px 0 16px 0;">
+              <h3 id="demandProductCaption" style="margin: 0 0 6px 0; font-size: 16px; font-weight: 600;">Products Purchased</h3>
+              <div id="demandNote" class="muted" style="font-size: 13px;"></div>
+            </div>
+
+            <div class="demand-table-container">
+              <table id="demandTable">
+                <thead>
+                  <tr>
+                    <th style="text-align: center; width: 80px;">Rank</th>
+                    <th style="text-align: center;">Product Name</th>
+                    <th style="text-align: center; width: 120px;">Product ID</th>
+                    <th style="text-align: center; width: 140px;">Predicted Sales</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+
+            <p id="phDemand" class="muted" hidden>No demand data yet.</p>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+</body>
+
+</html>
